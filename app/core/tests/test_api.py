@@ -1,6 +1,7 @@
 from uuid import UUID
 
 import pytest
+from django.test import Client
 from django.urls import reverse
 from rest_framework import status
 
@@ -1019,6 +1020,107 @@ def test_project_sdg_target_indicator_xref(
     assert test_indicator is not None
     assert len(test_indicator["projects"]) == 1
     assert project.name in test_indicator["projects"]
+
+
+def test_link_sdg_target_indicators_to_project(
+    auth_client, project, sdg_target_indicator, sdg1
+):
+    sdg_target_indicator1 = SDGTargetIndicator.objects.create(
+        sdg=sdg1,
+        code="2.1",
+        description_number="Target 2.1",
+        description_text="End hunger",
+    )
+    url = reverse("project-sdg-target-indicators", args=[project.uuid])
+
+    for indicator in (sdg_target_indicator, sdg_target_indicator1):
+        res = auth_client.post(url, {"sdg_target_indicator": str(indicator.uuid)})
+        assert res.status_code == status.HTTP_201_CREATED
+        assert UUID(str(res.data["project"])) == project.uuid
+        assert res.data["sdg_target_indicator_code"] == indicator.code
+
+    res = auth_client.get(url)
+    assert res.status_code == status.HTTP_200_OK
+    assert {xref["sdg_target_indicator_code"] for xref in res.data} == {"1.1", "2.1"}
+
+    res = auth_client.get(reverse("project-detail", args=[project.uuid]))
+    assert len(res.data["sdg_target_indicators"]) == 2
+    assert str(sdg_target_indicator) in res.data["sdg_target_indicators"]
+    assert str(sdg_target_indicator1) in res.data["sdg_target_indicators"]
+
+
+def test_link_sdg_target_indicator_twice(auth_client, project, sdg_target_indicator):
+    url = reverse("project-sdg-target-indicators", args=[project.uuid])
+    payload = {"sdg_target_indicator": str(sdg_target_indicator.uuid)}
+
+    res = auth_client.post(url, payload)
+    assert res.status_code == status.HTTP_201_CREATED
+
+    res = auth_client.post(url, payload)
+    assert res.status_code == status.HTTP_400_BAD_REQUEST
+    assert "sdg_target_indicator" in res.data
+    assert project.sdg_target_indicators.count() == 1
+
+
+def test_unlink_sdg_target_indicator(auth_client, project, sdg_target_indicator):
+    project.sdg_target_indicators.add(sdg_target_indicator)
+    url = reverse(
+        "project-sdg-target-indicator-detail",
+        args=[project.uuid, sdg_target_indicator.uuid],
+    )
+
+    res = auth_client.delete(url)
+    assert res.status_code == status.HTTP_204_NO_CONTENT
+    assert project.sdg_target_indicators.count() == 0
+    assert SDGTargetIndicator.objects.filter(uuid=sdg_target_indicator.uuid).exists()
+
+    res = auth_client.delete(url)
+    assert res.status_code == status.HTTP_404_NOT_FOUND
+
+
+def test_link_sdg_target_indicator_with_ended_on(
+    auth_client, project, sdg_target_indicator
+):
+    url = reverse("project-sdg-target-indicators", args=[project.uuid])
+    payload = {
+        "sdg_target_indicator": str(sdg_target_indicator.uuid),
+        "ended_on": "2026-01-31",
+    }
+
+    res = auth_client.post(url, payload)
+    assert res.status_code == status.HTTP_201_CREATED
+    assert res.data["ended_on"] == "2026-01-31"
+
+
+def test_sdg_target_indicator_routes_require_auth(
+    client, project, sdg_target_indicator
+):
+    list_url = reverse("project-sdg-target-indicators", args=[project.uuid])
+    detail_url = reverse(
+        "project-sdg-target-indicator-detail",
+        args=[project.uuid, sdg_target_indicator.uuid],
+    )
+
+    assert client.get(list_url).status_code == status.HTTP_401_UNAUTHORIZED
+    res = client.post(
+        list_url, {"sdg_target_indicator": str(sdg_target_indicator.uuid)}
+    )
+    assert res.status_code == status.HTTP_401_UNAUTHORIZED
+    assert client.delete(detail_url).status_code == status.HTTP_401_UNAUTHORIZED
+
+
+def test_project_admin_shows_sdg_target_indicator_inline(
+    admin, project, sdg_target_indicator
+):
+    admin.is_superuser = True
+    admin.save()
+    browser = Client()
+    browser.force_login(admin, backend="django.contrib.auth.backends.ModelBackend")
+    project.sdg_target_indicators.add(sdg_target_indicator)
+
+    res = browser.get(reverse("admin:core_project_change", args=[project.uuid]))
+    assert res.status_code == status.HTTP_200_OK
+    assert b"projectsdgtargetindicatorxref" in res.content.lower()
 
 
 def test_create_url_type(auth_client):
