@@ -8,6 +8,7 @@ from drf_spectacular.utils import extend_schema_view
 from rest_framework import mixins
 from rest_framework import status
 from rest_framework import viewsets
+from rest_framework.decorators import action
 from rest_framework.generics import GenericAPIView
 from rest_framework.mixins import RetrieveModelMixin
 from rest_framework.permissions import IsAuthenticated
@@ -33,6 +34,7 @@ from ..models import PracticeArea
 from ..models import ProgramArea
 from ..models import Project
 from ..models import ProjectProgramAreaStatusType
+from ..models import ProjectSDGTargetIndicatorXref
 from ..models import ProjectStackElementXref
 from ..models import ProjectUrl
 from ..models import Referrer
@@ -72,6 +74,7 @@ from .serializers import PermissionTypeSerializer
 from .serializers import PracticeAreaSerializer
 from .serializers import ProgramAreaSerializer
 from .serializers import ProjectProgramAreaStatusTypeSerializer
+from .serializers import ProjectSDGTargetIndicatorXrefSerializer
 from .serializers import ProjectSerializer
 from .serializers import ProjectStackElementXrefSerializer
 from .serializers import ProjectUrlSerializer
@@ -184,6 +187,75 @@ class ProjectViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated]
     queryset = Project.objects.all()
     serializer_class = ProjectSerializer
+
+    @extend_schema(
+        methods=["GET"],
+        description="Return the SDG target indicators linked to a project",
+        responses=ProjectSDGTargetIndicatorXrefSerializer(many=True),
+    )
+    @extend_schema(
+        methods=["POST"],
+        description="Link an SDG target indicator to a project",
+        request=ProjectSDGTargetIndicatorXrefSerializer,
+        responses={201: ProjectSDGTargetIndicatorXrefSerializer},
+    )
+    @action(
+        detail=True,
+        methods=["get", "post"],
+        url_path="sdg-target-indicators",
+        serializer_class=ProjectSDGTargetIndicatorXrefSerializer,
+    )
+    def sdg_target_indicators(self, request, pk=None):
+        project = self.get_object()
+
+        if request.method == "GET":
+            xrefs = ProjectSDGTargetIndicatorXref.objects.filter(
+                project=project
+            ).select_related("sdg_target_indicator")
+            serializer = self.get_serializer(xrefs, many=True)
+            return Response(serializer.data)
+
+        serializer = self.get_serializer(
+            data=request.data,
+            context={**self.get_serializer_context(), "project": project},
+        )
+        serializer.is_valid(raise_exception=True)
+        serializer.save(project=project)
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    @extend_schema(
+        description="Unlink an SDG target indicator from a project",
+        parameters=[
+            OpenApiParameter(
+                "sdg_target_indicator_uuid", OpenApiTypes.UUID, OpenApiParameter.PATH
+            )
+        ],
+        request=None,
+        responses={204: None},
+    )
+    @action(
+        detail=True,
+        methods=["delete"],
+        url_path=(
+            r"sdg-target-indicators/"
+            r"(?P<sdg_target_indicator_uuid>[0-9a-fA-F]{8}-[0-9a-fA-F]{4}"
+            r"-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"
+        ),
+        url_name="sdg-target-indicator-detail",
+    )
+    def remove_sdg_target_indicator(
+        self, request, pk=None, sdg_target_indicator_uuid=None
+    ):
+        project = self.get_object()
+        deleted, _ = ProjectSDGTargetIndicatorXref.objects.filter(
+            project=project, sdg_target_indicator=sdg_target_indicator_uuid
+        ).delete()
+        if not deleted:
+            return Response(
+                {"detail": "This SDG target indicator is not linked to the project."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 @extend_schema_view(

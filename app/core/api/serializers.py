@@ -21,6 +21,7 @@ from core.models import PracticeArea
 from core.models import ProgramArea
 from core.models import Project
 from core.models import ProjectProgramAreaStatusType
+from core.models import ProjectSDGTargetIndicatorXref
 from core.models import ProjectStackElementXref
 from core.models import ProjectUrl
 from core.models import Referrer
@@ -703,6 +704,40 @@ class ProjectStackElementXrefSerializer(serializers.ModelSerializer):
             "updated_at",
         )
         read_only_fields = ("uuid", "created_at", "updated_at")
+
+
+class ProjectSDGTargetIndicatorXrefSerializer(serializers.ModelSerializer):
+    """
+    Used by the nested /projects/{uuid}/sdg-target-indicators/ routes.
+    The project comes from the URL, so clients only send the indicator.
+    """
+
+    sdg_target_indicator_code = serializers.CharField(
+        source="sdg_target_indicator.code", read_only=True
+    )
+
+    class Meta:
+        model = ProjectSDGTargetIndicatorXref
+        fields = (
+            "uuid",
+            "project",
+            "sdg_target_indicator",
+            "sdg_target_indicator_code",
+            "ended_on",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = ("uuid", "project", "created_at", "updated_at")
+
+    def validate_sdg_target_indicator(self, value):
+        project = self.context["project"]
+        if ProjectSDGTargetIndicatorXref.objects.filter(
+            project=project, sdg_target_indicator=value
+        ).exists():
+            raise serializers.ValidationError(
+                "This SDG target indicator is already linked to the project."
+            )
+        return value
 
 
 class UserIntakeTargetSkillXrefSerializer(serializers.ModelSerializer):
