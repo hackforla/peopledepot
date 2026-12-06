@@ -28,6 +28,7 @@ from .models import PracticeArea
 from .models import ProgramArea
 from .models import Project
 from .models import ProjectProgramAreaStatusType
+from .models import ProjectSDGTargetIndicatorXref
 from .models import ProjectStackElementXref
 from .models import ProjectUrl
 from .models import Referrer
@@ -249,6 +250,16 @@ class UserAdmin(DefaultUserAdmin):
     form = UserAdminForm
 
 
+class ProjectSDGTargetIndicatorXrefInline(admin.TabularInline):
+    """
+    Shows and edits a project's SDG target indicators on the project page
+    """
+
+    model = ProjectSDGTargetIndicatorXref
+    extra = 1
+    autocomplete_fields = ("sdg_target_indicator",)
+
+
 @admin.register(Project)
 class ProjectAdmin(admin.ModelAdmin):
     list_display = (
@@ -258,6 +269,8 @@ class ProjectAdmin(admin.ModelAdmin):
         "updated_at",
         "completed_on",
     )
+    search_fields = ("name",)
+    inlines = (ProjectSDGTargetIndicatorXrefInline,)
 
 
 @admin.register(Event)
@@ -479,6 +492,17 @@ class ProjectStackElementXrefAdmin(admin.ModelAdmin):
         "project",
         "stack_element",
     )
+
+
+@admin.register(ProjectSDGTargetIndicatorXref)
+class ProjectSDGTargetIndicatorXrefAdmin(admin.ModelAdmin):
+    list_display = (
+        "project",
+        "sdg_target_indicator",
+        "ended_on",
+    )
+    list_filter = ("project",)
+    autocomplete_fields = ("project", "sdg_target_indicator")
 
 
 @admin.register(UrlStatusType)
